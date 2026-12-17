@@ -1,3 +1,4 @@
+```html
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -14,9 +15,9 @@
     <link rel="manifest" href="./manifest.json">
     <meta name="theme-color" content="#0f172a">
     <script>
-        if ('serviceWorker' in navigator) {
+        if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.protocol === 'http:')) {
             window.addEventListener('load', () => {
-                navigator.serviceWorker.register('./sw.js');
+                navigator.serviceWorker.register('./sw.js').catch(() => {});
             });
         }
     </script>
@@ -114,7 +115,7 @@
 
             <!-- Grilla responsiva: 2 columnas en móvil, 3 en escritorio -->
             <div id="sectors-grid" class="grid grid-cols-2 md:grid-cols-3 gap-3 sm:gap-4">
-                <!-- Las 12 tarjetas se generan dinámicamente desde JS -->
+                <!-- Las 13 tarjetas se generan dinámicamente desde JS -->
             </div>
         </section>
 
@@ -540,6 +541,38 @@
                     </button>
                 </form>
 
+                <!-- FORMULARIO DESTINOS (Google Maps) -->
+                <form id="add-destino-form" class="hidden grid grid-cols-1 sm:grid-cols-12 gap-2 mb-5">
+                    <input
+                        id="destino-nombre-input"
+                        type="text"
+                        placeholder="Nombre del destino"
+                        required
+                        autocomplete="off"
+                        class="sm:col-span-4 px-3.5 py-2.5 text-sm bg-[#f8f9fa] border border-[#e5e7eb] rounded-lg focus:outline-none focus:bg-white focus:border-gray-400 transition-colors"
+                    >
+                    <input
+                        id="destino-link-input"
+                        type="url"
+                        placeholder="Link Google Maps (opcional)"
+                        autocomplete="off"
+                        class="sm:col-span-3 px-3.5 py-2.5 text-sm bg-[#f8f9fa] border border-[#e5e7eb] rounded-lg focus:outline-none focus:bg-white focus:border-gray-400 transition-colors"
+                    >
+                    <input
+                        id="destino-nota-input"
+                        type="text"
+                        placeholder="Nota breve (opcional)"
+                        autocomplete="off"
+                        class="sm:col-span-3 px-3.5 py-2.5 text-sm bg-[#f8f9fa] border border-[#e5e7eb] rounded-lg focus:outline-none focus:bg-white focus:border-gray-400 transition-colors"
+                    >
+                    <button
+                        type="submit"
+                        class="sm:col-span-2 px-4 py-2.5 text-sm font-medium text-white bg-gray-900 hover:bg-gray-800 rounded-lg transition-colors shrink-0"
+                    >
+                        Agregar
+                    </button>
+                </form>
+
                 <!-- FORMULARIO CREADORES (Instagram, X, TikTok, YouTube) -->
                 <form id="add-creador-form" class="hidden grid grid-cols-1 sm:grid-cols-12 gap-2 mb-4">
                     <select
@@ -683,7 +716,7 @@
                 </div>
             </div>
 
-            <!-- Bloque de Notas Libres (presente en las 12 categorías) -->
+            <!-- Bloque de Notas Libres (presente en todas las categorías) -->
             <div class="bg-white border border-[#e5e7eb] rounded-xl p-5 sm:p-6 mt-5">
                 <div class="flex items-center justify-between gap-2 mb-1">
                     <h3 class="text-sm font-semibold text-gray-900">📝 Notas libres</h3>
@@ -708,11 +741,7 @@
 
     <script>
         /**
-         * Configuración de los 12 sectores de Guido APP.
-         * Orden exacto:
-         * 1. Calendario, 2. Guido_Moto, 3. Mecánica Morrone, 4. Cultura y Ocio,
-         * 5. Destinos, 6. Objetivos, 7. Tecnología, 8. Fitness,
-         * 9. Recetas, 10. Estudios, 11. Finanzas, 12. Eventos.
+         * Configuración de los 13 sectores de Guido APP.
          */
         const SECTORES = [
             {
@@ -1123,7 +1152,7 @@
         }
 
         /**
-         * Dibuja la grilla de 12 tarjetas en el Panel Principal.
+         * Dibuja la grilla de 13 tarjetas en el Panel Principal.
          */
         function renderizarDashboard() {
             sectorsGrid.innerHTML = '';
@@ -1292,7 +1321,147 @@
             ].forEach(el => el.classList.add('hidden'));
             summaryBanner.innerHTML = '';
         }
-            // 13. CREADORES (Instagram, X, TikTok, YouTube)
+
+        function crearElementoLista(item, index) {
+            const li = document.createElement('li');
+            li.className = 'py-3 flex items-center justify-between gap-3';
+
+            const label = document.createElement('label');
+            label.className = 'flex items-center gap-3 flex-1 cursor-pointer min-w-0';
+
+            const checkbox = document.createElement('input');
+            checkbox.type = 'checkbox';
+            checkbox.checked = !!item.completado;
+            checkbox.className = 'w-4 h-4 rounded border-gray-300 text-gray-900 accent-gray-900 cursor-pointer shrink-0';
+            checkbox.onchange = () => toggleItem(index);
+
+            const span = document.createElement('span');
+            span.textContent = item.texto;
+            span.className = item.completado
+                ? 'text-sm text-gray-400 line-through break-words'
+                : 'text-sm text-gray-800 break-words';
+
+            label.appendChild(checkbox);
+            label.appendChild(span);
+
+            const deleteBtn = document.createElement('button');
+            deleteBtn.type = 'button';
+            deleteBtn.textContent = 'Eliminar';
+            deleteBtn.className = 'text-xs font-medium text-gray-400 hover:text-red-600 transition-colors shrink-0 px-2 py-1 rounded hover:bg-gray-50';
+            deleteBtn.onclick = () => eliminarItem(index);
+
+            li.appendChild(label);
+            li.appendChild(deleteBtn);
+            return li;
+        }
+
+        /**
+         * Renderiza el contenido según el modo del nodo activo.
+         */
+        function renderizarContenidoActivo() {
+            const nodo = obtenerNodoActivo();
+            if (!nodo) return;
+
+            ocultarTodosFormulariosYContenedores();
+
+            const clave = nodo.id;
+            const mode = nodo.mode || 'standard';
+            sectorListTitleEl.textContent = nodo.nombre || 'Lista y pendientes';
+
+            // 0. CALENDARIO (Google Calendar Embed)
+            if (mode === 'calendario_embed') {
+                calendarModule.classList.remove('hidden');
+                renderizarModuloCalendario();
+                return;
+            }
+
+            const items = obtenerItems(clave);
+            const total = items.length;
+            const pendientes = items.filter(i => !i.completado).length;
+            sectorCounterEl.textContent = total === 1 ? '1 registro' : `${total} registros`;
+
+            // 0B. DESTINOS (Lista con link directo a Google Maps)
+            if (mode === 'destinos') {
+                sectorCounterEl.textContent = total === 1
+                    ? `1 destino (${pendientes} pend.)`
+                    : `${total} destinos (${pendientes} pend.)`;
+                addDestinoForm.classList.remove('hidden');
+                singleListContainer.classList.remove('hidden');
+                itemsList.innerHTML = '';
+
+                if (total === 0) {
+                    emptyState.textContent = 'No hay destinos todavía. Agregá el primero arriba.';
+                    emptyState.classList.remove('hidden');
+                    return;
+                }
+                emptyState.classList.add('hidden');
+                emptyState.textContent = 'No hay ítems todavía. Agregá el primero arriba.';
+
+                items.forEach((item, index) => {
+                    const nombre = item.nombre || item.texto || '';
+                    const mapsUrl = item.link && item.link.trim()
+                        ? item.link.trim()
+                        : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(nombre)}`;
+
+                    const li = document.createElement('li');
+                    li.className = 'py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3';
+
+                    const label = document.createElement('label');
+                    label.className = 'flex items-start gap-2.5 flex-1 cursor-pointer min-w-0';
+
+                    const checkbox = document.createElement('input');
+                    checkbox.type = 'checkbox';
+                    checkbox.checked = !!item.completado;
+                    checkbox.className = 'w-4 h-4 mt-1 rounded border-gray-300 text-gray-900 accent-gray-900 cursor-pointer shrink-0';
+                    checkbox.onchange = () => toggleItem(index);
+
+                    const info = document.createElement('div');
+                    info.className = 'min-w-0 flex-1';
+
+                    const title = document.createElement('p');
+                    title.textContent = nombre;
+                    title.className = item.completado
+                        ? 'text-sm font-medium text-gray-400 line-through break-words'
+                        : 'text-sm font-medium text-gray-900 break-words';
+                    info.appendChild(title);
+
+                    if (item.nota) {
+                        const notaEl = document.createElement('p');
+                        notaEl.textContent = item.nota;
+                        notaEl.className = 'text-xs text-gray-500 mt-0.5 break-words';
+                        info.appendChild(notaEl);
+                    }
+
+                    label.appendChild(checkbox);
+                    label.appendChild(info);
+
+                    const actions = document.createElement('div');
+                    actions.className = 'flex items-center gap-2 shrink-0 pl-6 sm:pl-0';
+
+                    const mapsLink = document.createElement('a');
+                    mapsLink.href = mapsUrl;
+                    mapsLink.target = '_blank';
+                    mapsLink.rel = 'noopener noreferrer';
+                    mapsLink.textContent = '📍 Abrir en Maps ↗';
+                    mapsLink.className = 'text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-2.5 py-1.5 rounded-lg transition-colors whitespace-nowrap';
+
+                    const deleteBtn = document.createElement('button');
+                    deleteBtn.type = 'button';
+                    deleteBtn.textContent = 'Eliminar';
+                    deleteBtn.className = 'text-xs font-medium text-gray-400 hover:text-red-600 transition-colors px-2 py-1 rounded hover:bg-gray-50';
+                    deleteBtn.onclick = () => eliminarItem(index);
+
+                    actions.appendChild(mapsLink);
+                    actions.appendChild(deleteBtn);
+
+                    li.appendChild(label);
+                    li.appendChild(actions);
+                    itemsList.appendChild(li);
+                });
+                return;
+            }
+
+            // 0C. CREADORES (Instagram, X, TikTok, YouTube)
             if (mode === 'creadores') {
                 const creadores = obtenerCreadores();
                 sectorCounterEl.textContent = creadores.length === 1 ? '1 creador' : `${creadores.length} creadores`;
@@ -1391,86 +1560,6 @@
                     card.appendChild(left);
                     card.appendChild(delBtn);
                     li.appendChild(card);
-                    itemsList.appendChild(li);
-                });
-                return;
-            }
-
-            // 14. STANDARD (lista única)
-            sectorCounterEl.textContent = total === 1
-                    ? `1 destino (${pendientes} pend.)`
-                    : `${total} destinos (${pendientes} pend.)`;
-                addDestinoForm.classList.remove('hidden');
-                singleListContainer.classList.remove('hidden');
-                itemsList.innerHTML = '';
-
-                if (total === 0) {
-                    emptyState.textContent = 'No hay destinos todavía. Agregá el primero arriba.';
-                    emptyState.classList.remove('hidden');
-                    return;
-                }
-                emptyState.classList.add('hidden');
-                emptyState.textContent = 'No hay ítems todavía. Agregá el primero arriba.';
-
-                items.forEach((item, index) => {
-                    const nombre = item.nombre || item.texto || '';
-                    const mapsUrl = item.link && item.link.trim()
-                        ? item.link.trim()
-                        : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(nombre)}`;
-
-                    const li = document.createElement('li');
-                    li.className = 'py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3';
-
-                    const label = document.createElement('label');
-                    label.className = 'flex items-start gap-2.5 flex-1 cursor-pointer min-w-0';
-
-                    const checkbox = document.createElement('input');
-                    checkbox.type = 'checkbox';
-                    checkbox.checked = !!item.completado;
-                    checkbox.className = 'w-4 h-4 mt-1 rounded border-gray-300 text-gray-900 accent-gray-900 cursor-pointer shrink-0';
-                    checkbox.onchange = () => toggleItem(index);
-
-                    const info = document.createElement('div');
-                    info.className = 'min-w-0 flex-1';
-
-                    const title = document.createElement('p');
-                    title.textContent = nombre;
-                    title.className = item.completado
-                        ? 'text-sm font-medium text-gray-400 line-through break-words'
-                        : 'text-sm font-medium text-gray-900 break-words';
-                    info.appendChild(title);
-
-                    if (item.nota) {
-                        const notaEl = document.createElement('p');
-                        notaEl.textContent = item.nota;
-                        notaEl.className = 'text-xs text-gray-500 mt-0.5 break-words';
-                        info.appendChild(notaEl);
-                    }
-
-                    label.appendChild(checkbox);
-                    label.appendChild(info);
-
-                    const actions = document.createElement('div');
-                    actions.className = 'flex items-center gap-2 shrink-0 pl-6 sm:pl-0';
-
-                    const mapsLink = document.createElement('a');
-                    mapsLink.href = mapsUrl;
-                    mapsLink.target = '_blank';
-                    mapsLink.rel = 'noopener noreferrer';
-                    mapsLink.textContent = '📍 Abrir en Maps ↗';
-                    mapsLink.className = 'text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-2.5 py-1.5 rounded-lg transition-colors whitespace-nowrap';
-
-                    const deleteBtn = document.createElement('button');
-                    deleteBtn.type = 'button';
-                    deleteBtn.textContent = 'Eliminar';
-                    deleteBtn.className = 'text-xs font-medium text-gray-400 hover:text-red-600 transition-colors px-2 py-1 rounded hover:bg-gray-50';
-                    deleteBtn.onclick = () => eliminarItem(index);
-
-                    actions.appendChild(mapsLink);
-                    actions.appendChild(deleteBtn);
-
-                    li.appendChild(label);
-                    li.appendChild(actions);
                     itemsList.appendChild(li);
                 });
                 return;
@@ -2898,3 +2987,4 @@
     </script>
 </body>
 </html>
+```
