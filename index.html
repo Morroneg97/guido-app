@@ -68,6 +68,9 @@
                 <button onclick="abrirSector('cultura_y_ocio')" class="nav-pill whitespace-nowrap px-3 py-1.5 text-xs sm:text-sm font-medium text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-colors" data-sector="cultura_y_ocio">
                     Cultura y Ocio
                 </button>
+                <button onclick="abrirSector('creadores')" class="nav-pill whitespace-nowrap px-3 py-1.5 text-xs sm:text-sm font-medium text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-colors" data-sector="creadores">
+                    Creadores
+                </button>
             </nav>
         </div>
     </header>
@@ -537,37 +540,42 @@
                     </button>
                 </form>
 
-                <!-- FORMULARIO DESTINOS (Destinos > Google Maps) -->
-                <form id="add-destino-form" class="hidden grid grid-cols-1 sm:grid-cols-12 gap-2 mb-5">
+                <!-- FORMULARIO CREADORES (Instagram, X, TikTok, YouTube) -->
+                <form id="add-creador-form" class="hidden grid grid-cols-1 sm:grid-cols-12 gap-2 mb-4">
+                    <select
+                        id="creador-plataforma-input"
+                        class="sm:col-span-3 px-3 py-2.5 text-sm bg-[#f8f9fa] border border-[#e5e7eb] rounded-lg focus:outline-none focus:bg-white focus:border-gray-400 transition-colors"
+                    >
+                        <option value="Instagram">Instagram</option>
+                        <option value="X">X</option>
+                        <option value="TikTok">TikTok</option>
+                        <option value="YouTube">YouTube</option>
+                    </select>
                     <input
-                        id="destino-nombre-input"
+                        id="creador-handle-input"
                         type="text"
-                        placeholder="Nombre del destino"
+                        placeholder="@usuario"
                         required
                         autocomplete="off"
-                        class="sm:col-span-4 px-3.5 py-2.5 text-sm bg-[#f8f9fa] border border-[#e5e7eb] rounded-lg focus:outline-none focus:bg-white focus:border-gray-400 transition-colors"
-                    >
-                    <input
-                        id="destino-link-input"
-                        type="url"
-                        placeholder="Link de Google Maps (opcional)"
-                        autocomplete="off"
                         class="sm:col-span-3 px-3.5 py-2.5 text-sm bg-[#f8f9fa] border border-[#e5e7eb] rounded-lg focus:outline-none focus:bg-white focus:border-gray-400 transition-colors"
                     >
                     <input
-                        id="destino-nota-input"
+                        id="creador-desc-input"
                         type="text"
-                        placeholder="Nota breve (opcional)"
+                        placeholder="Breve descripción / por qué lo guardás..."
                         autocomplete="off"
-                        class="sm:col-span-3 px-3.5 py-2.5 text-sm bg-[#f8f9fa] border border-[#e5e7eb] rounded-lg focus:outline-none focus:bg-white focus:border-gray-400 transition-colors"
+                        class="sm:col-span-4 px-3.5 py-2.5 text-sm bg-[#f8f9fa] border border-[#e5e7eb] rounded-lg focus:outline-none focus:bg-white focus:border-gray-400 transition-colors"
                     >
                     <button
                         type="submit"
                         class="sm:col-span-2 px-4 py-2.5 text-sm font-medium text-white bg-gray-900 hover:bg-gray-800 rounded-lg transition-colors shrink-0"
                     >
-                        Agregar
+                        Guardar
                     </button>
                 </form>
+
+                <!-- Filtros rápidos de plataforma (Creadores) -->
+                <div id="creadores-filters" class="hidden flex items-center gap-1.5 mb-5 overflow-x-auto no-scrollbar"></div>
 
                 <!-- MÓDULO CALENDARIO (Google Calendar Embed) -->
                 <div id="calendar-module" class="hidden space-y-4">
@@ -872,14 +880,23 @@
                     { id: 'evt_proximos', nombre: 'Próximos', icono: '📅', mode: 'eventos_proximos' },
                     { id: 'evt_historial', nombre: 'Historial / Asistidos', icono: '✅', mode: 'eventos_historial' }
                 ]
+            },
+            {
+                id: 'creadores',
+                nombre: 'Creadores',
+                icono: '🌟',
+                descripcion: 'Guardá tus cuentas favoritas de Instagram, X, TikTok o YouTube sin perderlas de vista.',
+                mode: 'creadores'
             }
         ];
 
         // Prefijo para localStorage
         const STORAGE_PREFIX = 'guido_app_sector_';
+        const CREADORES_KEY = 'guido_app_creadores';
         const CALENDAR_EMBED_KEY = 'guido_app_calendar_embed';
         const NOTA_LIBRE_PREFIX = 'guido_app_nota_';
         let notaLibreTimer = null;
+        let creadorFiltroActual = 'Todos';
         let sectorActualId = null;
         let tabActualId = null;
         let subtabActualId = null;
@@ -963,6 +980,12 @@
         const destinoNombreInput = document.getElementById('destino-nombre-input');
         const destinoLinkInput = document.getElementById('destino-link-input');
         const destinoNotaInput = document.getElementById('destino-nota-input');
+
+        const addCreadorForm = document.getElementById('add-creador-form');
+        const creadorPlataformaInput = document.getElementById('creador-plataforma-input');
+        const creadorHandleInput = document.getElementById('creador-handle-input');
+        const creadorDescInput = document.getElementById('creador-desc-input');
+        const creadoresFiltersEl = document.getElementById('creadores-filters');
 
         const calendarModule = document.getElementById('calendar-module');
         const calendarConfigPanel = document.getElementById('calendar-config-panel');
@@ -1092,6 +1115,9 @@
             }
             if (nodo.mode === 'cuotas') {
                 return obtenerItems(nodo.id).filter(c => Number(c.restantes) > 0).length;
+            }
+            if (nodo.mode === 'creadores') {
+                return obtenerCreadores().length;
             }
             return obtenerItems(nodo.id).filter(item => !item.completado).length;
         }
@@ -1261,73 +1287,117 @@
                 addItemForm, addLinkForm, addRecitalForm, addHardwareForm,
                 addWishlistForm, addRecetaForm, addProyectoForm,
                 addCuotaForm, addGastoFijoForm, addIngresoForm, addAhorroForm,
-                addEventoForm, addDestinoForm, calendarModule,
+                addEventoForm, addDestinoForm, addCreadorForm, creadoresFiltersEl, calendarModule,
                 singleListContainer, twoColContainer, summaryBanner
             ].forEach(el => el.classList.add('hidden'));
             summaryBanner.innerHTML = '';
         }
+            // 13. CREADORES (Instagram, X, TikTok, YouTube)
+            if (mode === 'creadores') {
+                const creadores = obtenerCreadores();
+                sectorCounterEl.textContent = creadores.length === 1 ? '1 creador' : `${creadores.length} creadores`;
+                addCreadorForm.classList.remove('hidden');
+                creadoresFiltersEl.classList.remove('hidden');
+                singleListContainer.classList.remove('hidden');
 
-        function crearElementoLista(item, index) {
-            const li = document.createElement('li');
-            li.className = 'py-2.5 flex items-center justify-between gap-2.5 group';
+                // Renderizar filtros rápidos
+                const plataformas = ['Todos', 'Instagram', 'X', 'TikTok', 'YouTube'];
+                creadoresFiltersEl.innerHTML = '';
+                plataformas.forEach(plat => {
+                    const esActivo = creadorFiltroActual === plat;
+                    const count = plat === 'Todos'
+                        ? creadores.length
+                        : creadores.filter(c => c.plataforma === plat).length;
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.onclick = () => {
+                        creadorFiltroActual = plat;
+                        renderizarContenidoActivo();
+                    };
+                    btn.className = esActivo
+                        ? 'whitespace-nowrap inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-gray-900 text-white rounded-full transition-colors shrink-0'
+                        : 'whitespace-nowrap inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-gray-100 text-gray-600 hover:text-gray-900 hover:bg-gray-200 rounded-full transition-colors shrink-0';
+                    btn.innerHTML = `<span>${plat}</span><span class="text-[10px] px-1.5 py-0.5 rounded-full ${esActivo ? 'bg-white/20 text-white' : 'bg-white text-gray-500'}">${count}</span>`;
+                    creadoresFiltersEl.appendChild(btn);
+                });
 
-            const label = document.createElement('label');
-            label.className = 'flex items-center gap-2.5 flex-1 cursor-pointer min-w-0';
+                itemsList.innerHTML = '';
+                const filtrados = creadores
+                    .map((c, idx) => ({ ...c, _idx: idx }))
+                    .filter(c => creadorFiltroActual === 'Todos' || c.plataforma === creadorFiltroActual);
 
-            const checkbox = document.createElement('input');
-            checkbox.type = 'checkbox';
-            checkbox.checked = !!item.completado;
-            checkbox.className = 'w-4 h-4 rounded border-gray-300 text-gray-900 accent-gray-900 cursor-pointer shrink-0';
-            checkbox.onchange = () => toggleItem(index);
+                if (filtrados.length === 0) {
+                    emptyState.textContent = creadores.length === 0
+                        ? 'No hay creadores guardados todavía. Agregá el primero arriba.'
+                        : `No hay creadores en ${creadorFiltroActual}.`;
+                    emptyState.classList.remove('hidden');
+                    return;
+                }
+                emptyState.classList.add('hidden');
+                emptyState.textContent = 'No hay ítems todavía. Agregá el primero arriba.';
 
-            const span = document.createElement('span');
-            span.textContent = item.texto;
-            span.className = item.completado
-                ? 'text-sm text-gray-400 line-through break-words'
-                : 'text-sm text-gray-800 break-words';
+                const badgeStyles = {
+                    'Instagram': 'bg-pink-50 text-pink-700 border-pink-200',
+                    'X': 'bg-gray-100 text-gray-800 border-gray-300',
+                    'TikTok': 'bg-cyan-50 text-cyan-800 border-cyan-200',
+                    'YouTube': 'bg-red-50 text-red-700 border-red-200'
+                };
 
-            label.appendChild(checkbox);
-            label.appendChild(span);
+                filtrados.forEach(c => {
+                    const url = construirUrlCreador(c.plataforma, c.handle);
+                    const badgeClass = badgeStyles[c.plataforma] || 'bg-gray-100 text-gray-700 border-gray-200';
 
-            const deleteBtn = document.createElement('button');
-            deleteBtn.type = 'button';
-            deleteBtn.textContent = 'Eliminar';
-            deleteBtn.className = 'text-xs font-medium text-gray-400 hover:text-red-600 transition-colors shrink-0 px-2 py-1 rounded hover:bg-gray-100';
-            deleteBtn.onclick = () => eliminarItem(index);
+                    const li = document.createElement('li');
+                    li.className = 'py-2 border-none';
 
-            li.appendChild(label);
-            li.appendChild(deleteBtn);
-            return li;
-        }
+                    const card = document.createElement('div');
+                    card.className = 'bg-[#f8f9fa] border border-[#e5e7eb] rounded-xl p-4 flex items-start justify-between gap-3';
 
-        /**
-         * Renderiza el contenido activo según el 'mode' del nodo.
-         */
-        function renderizarContenidoActivo() {
-            const nodo = obtenerNodoActivo();
-            if (!nodo) return;
+                    const left = document.createElement('div');
+                    left.className = 'min-w-0 flex-1';
 
-            const mode = nodo.mode || 'standard';
-            const items = obtenerItems(nodo.id);
-            const total = items.length;
-            const pendientes = items.filter(i => !i.completado).length;
+                    const topRow = document.createElement('div');
+                    topRow.className = 'flex items-center gap-2 flex-wrap';
 
-            sectorListTitleEl.textContent = nodo.nombre ? `${nodo.nombre}` : 'Lista y pendientes';
-            sectorCounterEl.textContent = total === 1 ? '1 registro' : `${total} registros`;
+                    const badge = document.createElement('span');
+                    badge.className = `text-[10px] font-semibold px-2 py-0.5 rounded-full border ${badgeClass}`;
+                    badge.textContent = c.plataforma;
 
-            ocultarTodosFormulariosYContenedores();
+                    const link = document.createElement('a');
+                    link.href = url;
+                    link.target = '_blank';
+                    link.rel = 'noopener noreferrer';
+                    link.textContent = `@${c.handle} ↗`;
+                    link.className = 'text-sm font-semibold text-gray-900 hover:text-blue-600 hover:underline break-all';
 
-            // 0. CALENDARIO (Google Calendar Embed)
-            if (mode === 'calendario_embed') {
-                sectorListTitleEl.textContent = 'Agenda integrada';
-                calendarModule.classList.remove('hidden');
-                renderizarModuloCalendario();
+                    topRow.appendChild(badge);
+                    topRow.appendChild(link);
+                    left.appendChild(topRow);
+
+                    if (c.descripcion) {
+                        const desc = document.createElement('p');
+                        desc.className = 'text-xs sm:text-sm text-gray-600 mt-1.5 break-words';
+                        desc.textContent = c.descripcion;
+                        left.appendChild(desc);
+                    }
+
+                    const delBtn = document.createElement('button');
+                    delBtn.type = 'button';
+                    delBtn.textContent = '×';
+                    delBtn.title = 'Eliminar creador';
+                    delBtn.className = 'text-base font-medium text-gray-400 hover:text-red-600 px-2 py-0.5 rounded-lg hover:bg-gray-200/70 transition-colors shrink-0 leading-none';
+                    delBtn.onclick = () => eliminarCreador(c._idx);
+
+                    card.appendChild(left);
+                    card.appendChild(delBtn);
+                    li.appendChild(card);
+                    itemsList.appendChild(li);
+                });
                 return;
             }
 
-            // 0.5 DESTINOS (Lista con link directo o búsqueda en Google Maps)
-            if (mode === 'destinos') {
-                sectorCounterEl.textContent = total === 1
+            // 14. STANDARD (lista única)
+            sectorCounterEl.textContent = total === 1
                     ? `1 destino (${pendientes} pend.)`
                     : `${total} destinos (${pendientes} pend.)`;
                 addDestinoForm.classList.remove('hidden');
@@ -2385,6 +2455,42 @@
             refrescarVistaSector();
         }
 
+        function obtenerCreadores() {
+            try {
+                const raw = localStorage.getItem(CREADORES_KEY);
+                return raw ? JSON.parse(raw) : [];
+            } catch (e) {
+                console.error('Error al leer creadores:', e);
+                return [];
+            }
+        }
+
+        function guardarCreadores(creadores) {
+            try {
+                localStorage.setItem(CREADORES_KEY, JSON.stringify(creadores));
+            } catch (e) {
+                console.error('Error al guardar creadores:', e);
+            }
+        }
+
+        function construirUrlCreador(plataforma, handle) {
+            const h = encodeURIComponent(handle);
+            switch (plataforma) {
+                case 'Instagram': return `https://instagram.com/${h}`;
+                case 'X': return `https://x.com/${h}`;
+                case 'TikTok': return `https://www.tiktok.com/@${h}`;
+                case 'YouTube': return `https://www.youtube.com/@${h}`;
+                default: return '#';
+            }
+        }
+
+        function eliminarCreador(index) {
+            const creadores = obtenerCreadores();
+            creadores.splice(index, 1);
+            guardarCreadores(creadores);
+            renderizarContenidoActivo();
+        }
+
         /* ==========================================
            EVENT LISTENERS DE FORMULARIOS
            ========================================== */
@@ -2594,6 +2700,20 @@
             destinoLinkInput.value = '';
             destinoNotaInput.value = '';
             refrescarVistaSector();
+        });
+
+        addCreadorForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const plataforma = creadorPlataformaInput.value;
+            const handle = creadorHandleInput.value.trim().replace(/^@+/, '').replace(/\s+/g, '');
+            const descripcion = creadorDescInput.value.trim();
+            if (!handle) return;
+            const creadores = obtenerCreadores();
+            creadores.unshift({ plataforma, handle, descripcion, creadoEn: Date.now() });
+            guardarCreadores(creadores);
+            creadorHandleInput.value = '';
+            creadorDescInput.value = '';
+            renderizarContenidoActivo();
         });
 
         calendarEmbedForm.addEventListener('submit', (e) => {
