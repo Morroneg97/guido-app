@@ -1,15 +1,6 @@
 <!DOCTYPE html>
 <html lang="es">
-<link rel="manifest" href="./manifest.json">
-<meta name="theme-color" content="#0f172a">
-<script>
-  if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js');
-    });
-  }
-</script>
-    <head>
+<head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Guido APP</title>
@@ -19,6 +10,16 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Configuración PWA para GitHub Pages -->
+    <link rel="manifest" href="./manifest.json">
+    <meta name="theme-color" content="#0f172a">
+    <script>
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('./sw.js');
+            });
+        }
+    </script>
     <style>
         body {
             font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -76,10 +77,37 @@
 
         <!-- VISTA 1: Panel Principal (Dashboard) -->
         <section id="dashboard-view" class="fade-in">
-            <div class="mb-6 sm:mb-8">
-                <h1 class="text-xl sm:text-2xl font-semibold tracking-tight text-gray-900">Panel principal</h1>
-                <p class="text-sm text-gray-500 mt-1">Seleccioná un sector para gestionar sus pendientes o notas.</p>
+            <div class="mb-6 sm:mb-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div>
+                    <h1 class="text-xl sm:text-2xl font-semibold tracking-tight text-gray-900">Panel principal</h1>
+                    <p class="text-sm text-gray-500 mt-1">Seleccioná un sector para gestionar sus pendientes o notas.</p>
+                </div>
+                <div class="flex items-center gap-2 shrink-0 flex-wrap">
+                    <button
+                        type="button"
+                        onclick="exportarRespaldoJSON()"
+                        class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-gray-700 bg-white hover:bg-gray-50 border border-[#e5e7eb] rounded-lg transition-colors"
+                    >
+                        ↓ Exportar JSON
+                    </button>
+                    <button
+                        type="button"
+                        onclick="document.getElementById('import-json-input').click()"
+                        class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-gray-700 bg-white hover:bg-gray-50 border border-[#e5e7eb] rounded-lg transition-colors"
+                    >
+                        ↑ Importar JSON
+                    </button>
+                    <input
+                        id="import-json-input"
+                        type="file"
+                        accept=".json,application/json"
+                        class="hidden"
+                        onchange="importarRespaldoJSON(event)"
+                    >
+                </div>
             </div>
+            <!-- Mensaje breve de estado para Exportar / Importar -->
+            <div id="backup-toast" class="hidden mb-4 px-4 py-2.5 text-xs font-medium rounded-lg border"></div>
 
             <!-- Grilla responsiva: 2 columnas en móvil, 3 en escritorio -->
             <div id="sectors-grid" class="grid grid-cols-2 md:grid-cols-3 gap-3 sm:gap-4">
@@ -646,6 +674,21 @@
                     </div>
                 </div>
             </div>
+
+            <!-- Bloque de Notas Libres (presente en las 12 categorías) -->
+            <div class="bg-white border border-[#e5e7eb] rounded-xl p-5 sm:p-6 mt-5">
+                <div class="flex items-center justify-between gap-2 mb-1">
+                    <h3 class="text-sm font-semibold text-gray-900">📝 Notas libres</h3>
+                    <span id="nota-libre-status" class="text-[11px] font-medium text-emerald-600 opacity-0 transition-opacity duration-300">Guardado</span>
+                </div>
+                <p class="text-xs text-gray-500 mb-3">Anotá ideas sueltas, contactos o recordatorios que no encajen en las listas de arriba.</p>
+                <textarea
+                    id="nota-libre-textarea"
+                    rows="4"
+                    placeholder="Escribí tus notas aquí... (se guardan automáticamente)"
+                    class="w-full px-3.5 py-2.5 text-sm bg-[#f8f9fa] border border-[#e5e7eb] rounded-lg focus:outline-none focus:bg-white focus:border-gray-400 transition-colors resize-y"
+                ></textarea>
+            </div>
         </section>
 
     </main>
@@ -835,6 +878,8 @@
         // Prefijo para localStorage
         const STORAGE_PREFIX = 'guido_app_sector_';
         const CALENDAR_EMBED_KEY = 'guido_app_calendar_embed';
+        const NOTA_LIBRE_PREFIX = 'guido_app_nota_';
+        let notaLibreTimer = null;
         let sectorActualId = null;
         let tabActualId = null;
         let subtabActualId = null;
@@ -942,6 +987,10 @@
         const colDoneCount = document.getElementById('col-done-count');
         const doneList = document.getElementById('done-list');
         const doneEmpty = document.getElementById('done-empty');
+
+        const backupToast = document.getElementById('backup-toast');
+        const notaLibreTextarea = document.getElementById('nota-libre-textarea');
+        const notaLibreStatus = document.getElementById('nota-libre-status');
 
         /**
          * Inicializa el mes por defecto (YYYY-MM) en inputs de Finanzas.
@@ -1203,6 +1252,7 @@
 
             renderizarNavegacionInterna(sector);
             renderizarContenidoActivo();
+            cargarNotaLibre(sectorId);
             window.scrollTo({ top: 0, behavior: 'smooth' });
         }
 
@@ -2592,6 +2642,136 @@
             guardarItems(clave, items);
             refrescarVistaSector();
         }
+
+        /* ==========================================
+           RESPALDO JSON (EXPORTAR / IMPORTAR)
+           ========================================== */
+        function mostrarToastRespaldo(mensaje, tipo = 'ok') {
+            backupToast.textContent = mensaje;
+            backupToast.className = tipo === 'error'
+                ? 'mb-4 px-4 py-2.5 text-xs font-medium rounded-lg border bg-red-50 border-red-200 text-red-700'
+                : 'mb-4 px-4 py-2.5 text-xs font-medium rounded-lg border bg-emerald-50 border-emerald-200 text-emerald-700';
+            backupToast.classList.remove('hidden');
+            setTimeout(() => {
+                backupToast.classList.add('hidden');
+            }, 3500);
+        }
+
+        function exportarRespaldoJSON() {
+            try {
+                const datos = {};
+                let cantidadClaves = 0;
+                for (let i = 0; i < localStorage.length; i++) {
+                    const key = localStorage.key(i);
+                    if (key && key.startsWith('guido_app_')) {
+                        datos[key] = localStorage.getItem(key);
+                        cantidadClaves++;
+                    }
+                }
+                const payload = {
+                    app: 'Guido APP',
+                    exportadoEn: new Date().toISOString(),
+                    datos
+                };
+                const jsonStr = JSON.stringify(payload, null, 2);
+                const blob = new Blob([jsonStr], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+
+                const hoy = new Date();
+                const fecha = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}-${String(hoy.getDate()).padStart(2, '0')}`;
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `guido_app_respaldo_${fecha}.json`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+
+                mostrarToastRespaldo(`Respaldo descargado (${cantidadClaves} secciones guardadas).`);
+            } catch (e) {
+                console.error('Error al exportar respaldo:', e);
+                mostrarToastRespaldo('No se pudo exportar el respaldo.', 'error');
+            }
+        }
+
+        function importarRespaldoJSON(event) {
+            const file = event.target.files && event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const parsed = JSON.parse(e.target.result);
+                    const origen = (parsed && typeof parsed === 'object' && parsed.datos && typeof parsed.datos === 'object')
+                        ? parsed.datos
+                        : parsed;
+
+                    if (!origen || typeof origen !== 'object') {
+                        throw new Error('Formato inválido');
+                    }
+
+                    const keysValidas = Object.keys(origen).filter(k => k.startsWith('guido_app_'));
+                    if (keysValidas.length === 0) {
+                        mostrarToastRespaldo('El archivo no contiene datos válidos de Guido APP.', 'error');
+                        event.target.value = '';
+                        return;
+                    }
+
+                    const confirmar = window.confirm(
+                        `Se encontraron ${keysValidas.length} secciones en el archivo. ¿Querés importar y sobrescribir los datos actuales?`
+                    );
+                    if (!confirmar) {
+                        event.target.value = '';
+                        return;
+                    }
+
+                    keysValidas.forEach(k => {
+                        const val = origen[k];
+                        localStorage.setItem(k, typeof val === 'string' ? val : JSON.stringify(val));
+                    });
+
+                    renderizarDashboard();
+                    if (sectorActualId) {
+                        refrescarVistaSector();
+                        cargarNotaLibre(sectorActualId);
+                    }
+                    mostrarToastRespaldo(`Respaldo importado con éxito (${keysValidas.length} secciones restauradas).`);
+                } catch (err) {
+                    console.error('Error al importar JSON:', err);
+                    mostrarToastRespaldo('Error al leer el archivo JSON. Verificá que sea un respaldo válido.', 'error');
+                } finally {
+                    event.target.value = '';
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        /* ==========================================
+           NOTAS LIBRES POR CATEGORÍA
+           ========================================== */
+        function cargarNotaLibre(sectorId) {
+            if (!sectorId) return;
+            try {
+                notaLibreTextarea.value = localStorage.getItem(NOTA_LIBRE_PREFIX + sectorId) || '';
+            } catch (e) {
+                notaLibreTextarea.value = '';
+            }
+            notaLibreStatus.classList.add('opacity-0');
+        }
+
+        notaLibreTextarea.addEventListener('input', () => {
+            if (!sectorActualId) return;
+            try {
+                localStorage.setItem(NOTA_LIBRE_PREFIX + sectorActualId, notaLibreTextarea.value);
+                notaLibreStatus.classList.remove('opacity-0');
+                clearTimeout(notaLibreTimer);
+                notaLibreTimer = setTimeout(() => {
+                    notaLibreStatus.classList.add('opacity-0');
+                }, 1500);
+            } catch (e) {
+                console.error('Error al guardar nota libre:', e);
+            }
+        });
 
         // Inicializar la aplicación
         renderizarDashboard();
