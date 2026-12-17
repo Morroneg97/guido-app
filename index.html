@@ -152,6 +152,28 @@
                     <span id="sector-counter" class="text-xs font-medium text-gray-400 shrink-0">0 ítems</span>
                 </div>
 
+                <!-- Buscador global por palabras clave dentro de cada sección -->
+                <div id="sector-search-container" class="hidden mb-4">
+                    <div class="relative flex items-center">
+                        <span class="absolute left-3.5 text-gray-400 text-xs pointer-events-none" aria-hidden="true">🔍</span>
+                        <input
+                            id="sector-search-input"
+                            type="search"
+                            placeholder="Buscar por palabra clave..."
+                            autocomplete="off"
+                            class="w-full pl-9 pr-9 py-2 text-xs sm:text-sm bg-[#f8f9fa] border border-[#e5e7eb] rounded-lg focus:outline-none focus:bg-white focus:border-gray-400 transition-colors"
+                        >
+                        <button
+                            id="sector-search-clear"
+                            type="button"
+                            title="Limpiar búsqueda"
+                            class="hidden absolute right-2.5 text-gray-400 hover:text-gray-700 text-sm font-medium px-1.5 py-0.5 rounded transition-colors"
+                        >
+                            ×
+                        </button>
+                    </div>
+                </div>
+
                 <!-- Resumen dinámico (ej: Total cuotas, Total ingresos, Contador anual ahorros) -->
                 <div id="summary-banner" class="hidden mb-5"></div>
 
@@ -926,6 +948,7 @@
         const NOTA_LIBRE_PREFIX = 'guido_app_nota_';
         let notaLibreTimer = null;
         let creadorFiltroActual = 'Todos';
+        let busquedaActual = '';
         let sectorActualId = null;
         let tabActualId = null;
         let subtabActualId = null;
@@ -941,6 +964,9 @@
         const sectorSubtabsEl = document.getElementById('sector-subtabs');
         const sectorListTitleEl = document.getElementById('sector-list-title');
         const sectorCounterEl = document.getElementById('sector-counter');
+        const sectorSearchContainer = document.getElementById('sector-search-container');
+        const sectorSearchInput = document.getElementById('sector-search-input');
+        const sectorSearchClear = document.getElementById('sector-search-clear');
         const summaryBanner = document.getElementById('summary-banner');
 
         const addItemForm = document.getElementById('add-item-form');
@@ -1084,6 +1110,24 @@
         }
 
         /**
+         * Helper para filtrar cualquier texto/objeto según el buscador activo.
+         */
+        function coincideBusqueda(textoOArray) {
+            const q = busquedaActual.trim().toLowerCase();
+            if (!q) return true;
+            const texto = Array.isArray(textoOArray)
+                ? textoOArray.filter(Boolean).join(' ')
+                : String(textoOArray || '');
+            return texto.toLowerCase().includes(q);
+        }
+
+        function limpiarBusqueda() {
+            busquedaActual = '';
+            sectorSearchInput.value = '';
+            sectorSearchClear.classList.add('hidden');
+        }
+
+        /**
          * Devuelve la configuración del nodo activo (subtab, tab o sector).
          */
         function obtenerNodoActivo() {
@@ -1196,6 +1240,7 @@
             sectorActualId = null;
             tabActualId = null;
             subtabActualId = null;
+            limpiarBusqueda();
             sectorView.classList.add('hidden');
             dashboardView.classList.remove('hidden');
             actualizarNavActiva(null);
@@ -1227,6 +1272,7 @@
                 btn.onclick = () => {
                     tabActualId = tab.id;
                     subtabActualId = tab.subtabs ? tab.subtabs[0].id : null;
+                    limpiarBusqueda();
                     renderizarNavegacionInterna(sector);
                     renderizarContenidoActivo();
                 };
@@ -1265,6 +1311,7 @@
                 btn.type = 'button';
                 btn.onclick = () => {
                     subtabActualId = st.id;
+                    limpiarBusqueda();
                     renderizarNavegacionInterna(sector);
                     renderizarContenidoActivo();
                 };
@@ -1289,6 +1336,7 @@
             if (!sector) return;
 
             sectorActualId = sectorId;
+            limpiarBusqueda();
             if (sector.tabs && sector.tabs.length > 0) {
                 tabActualId = sector.tabs[0].id;
                 subtabActualId = sector.tabs[0].subtabs ? sector.tabs[0].subtabs[0].id : null;
@@ -1317,7 +1365,7 @@
                 addWishlistForm, addRecetaForm, addProyectoForm,
                 addCuotaForm, addGastoFijoForm, addIngresoForm, addAhorroForm,
                 addEventoForm, addDestinoForm, addCreadorForm, creadoresFiltersEl, calendarModule,
-                singleListContainer, twoColContainer, summaryBanner
+                sectorSearchContainer, singleListContainer, twoColContainer, summaryBanner
             ].forEach(el => el.classList.add('hidden'));
             summaryBanner.innerHTML = '';
         }
@@ -1366,6 +1414,7 @@
 
             const clave = nodo.id;
             const mode = nodo.mode || 'standard';
+            const hayBusqueda = busquedaActual.trim().length > 0;
             sectorListTitleEl.textContent = nodo.nombre || 'Lista y pendientes';
 
             // 0. CALENDARIO (Google Calendar Embed)
@@ -1375,6 +1424,9 @@
                 return;
             }
 
+            // Mostrar buscador en todas las demás secciones
+            sectorSearchContainer.classList.remove('hidden');
+
             const items = obtenerItems(clave);
             const total = items.length;
             const pendientes = items.filter(i => !i.completado).length;
@@ -1382,22 +1434,30 @@
 
             // 0B. DESTINOS (Lista con link directo a Google Maps)
             if (mode === 'destinos') {
-                sectorCounterEl.textContent = total === 1
-                    ? `1 destino (${pendientes} pend.)`
-                    : `${total} destinos (${pendientes} pend.)`;
+                const filtrados = items
+                    .map((item, idx) => ({ ...item, _idx: idx }))
+                    .filter(item => coincideBusqueda([item.nombre, item.texto, item.nota, item.link]));
+
+                sectorCounterEl.textContent = hayBusqueda
+                    ? `${filtrados.length} de ${total} destinos`
+                    : (total === 1 ? `1 destino (${pendientes} pend.)` : `${total} destinos (${pendientes} pend.)`);
+
                 addDestinoForm.classList.remove('hidden');
                 singleListContainer.classList.remove('hidden');
                 itemsList.innerHTML = '';
 
-                if (total === 0) {
-                    emptyState.textContent = 'No hay destinos todavía. Agregá el primero arriba.';
+                if (filtrados.length === 0) {
+                    emptyState.textContent = hayBusqueda
+                        ? `No se encontraron destinos para "${busquedaActual}".`
+                        : 'No hay destinos todavía. Agregá el primero arriba.';
                     emptyState.classList.remove('hidden');
                     return;
                 }
                 emptyState.classList.add('hidden');
                 emptyState.textContent = 'No hay ítems todavía. Agregá el primero arriba.';
 
-                items.forEach((item, index) => {
+                filtrados.forEach(item => {
+                    const index = item._idx;
                     const nombre = item.nombre || item.texto || '';
                     const mapsUrl = item.link && item.link.trim()
                         ? item.link.trim()
@@ -1464,7 +1524,6 @@
             // 0C. CREADORES (Instagram, X, TikTok, YouTube)
             if (mode === 'creadores') {
                 const creadores = obtenerCreadores();
-                sectorCounterEl.textContent = creadores.length === 1 ? '1 creador' : `${creadores.length} creadores`;
                 addCreadorForm.classList.remove('hidden');
                 creadoresFiltersEl.classList.remove('hidden');
                 singleListContainer.classList.remove('hidden');
@@ -1493,12 +1552,21 @@
                 itemsList.innerHTML = '';
                 const filtrados = creadores
                     .map((c, idx) => ({ ...c, _idx: idx }))
-                    .filter(c => creadorFiltroActual === 'Todos' || c.plataforma === creadorFiltroActual);
+                    .filter(c => creadorFiltroActual === 'Todos' || c.plataforma === creadorFiltroActual)
+                    .filter(c => coincideBusqueda([c.handle, c.plataforma, c.descripcion]));
+
+                sectorCounterEl.textContent = hayBusqueda
+                    ? `${filtrados.length} de ${creadores.length} creadores`
+                    : (creadores.length === 1 ? '1 creador' : `${creadores.length} creadores`);
 
                 if (filtrados.length === 0) {
-                    emptyState.textContent = creadores.length === 0
-                        ? 'No hay creadores guardados todavía. Agregá el primero arriba.'
-                        : `No hay creadores en ${creadorFiltroActual}.`;
+                    if (hayBusqueda) {
+                        emptyState.textContent = `No se encontraron creadores para "${busquedaActual}".`;
+                    } else if (creadores.length === 0) {
+                        emptyState.textContent = 'No hay creadores guardados todavía. Agregá el primero arriba.';
+                    } else {
+                        emptyState.textContent = `No hay creadores en ${creadorFiltroActual}.`;
+                    }
                     emptyState.classList.remove('hidden');
                     return;
                 }
@@ -1567,7 +1635,14 @@
 
             // 1. TWO COLUMN (Cine y series, Libros)
             if (mode === 'two_col') {
-                sectorCounterEl.textContent = `${total} ítems (${pendientes} pend.)`;
+                const filtrados = items
+                    .map((item, idx) => ({ ...item, _idx: idx }))
+                    .filter(item => coincideBusqueda(item.texto));
+
+                sectorCounterEl.textContent = hayBusqueda
+                    ? `${filtrados.length} de ${total} ítems`
+                    : `${total} ítems (${pendientes} pend.)`;
+
                 addItemForm.classList.remove('hidden');
                 itemInput.placeholder = nodo.placeholder || 'Agregar un nuevo ítem...';
                 twoColContainer.classList.remove('hidden');
@@ -1581,8 +1656,8 @@
                 let pCount = 0;
                 let dCount = 0;
 
-                items.forEach((item, index) => {
-                    const li = crearElementoLista(item, index);
+                filtrados.forEach(item => {
+                    const li = crearElementoLista(item, item._idx);
                     if (item.completado) {
                         doneList.appendChild(li);
                         dCount++;
@@ -1601,17 +1676,30 @@
 
             // 2. LINKS (Guido_Moto, Tecnología, Estudios > Bibliografía)
             if (mode === 'links') {
+                const filtrados = items
+                    .map((item, idx) => ({ ...item, _idx: idx }))
+                    .filter(item => coincideBusqueda([item.nota, item.url, item.texto]));
+
+                sectorCounterEl.textContent = hayBusqueda
+                    ? `${filtrados.length} de ${total} registros`
+                    : (total === 1 ? '1 registro' : `${total} registros`);
+
                 addLinkForm.classList.remove('hidden');
                 singleListContainer.classList.remove('hidden');
                 itemsList.innerHTML = '';
 
-                if (total === 0) {
+                if (filtrados.length === 0) {
+                    emptyState.textContent = hayBusqueda
+                        ? `No se encontraron links para "${busquedaActual}".`
+                        : 'No hay ítems todavía. Agregá el primero arriba.';
                     emptyState.classList.remove('hidden');
                     return;
                 }
                 emptyState.classList.add('hidden');
+                emptyState.textContent = 'No hay ítems todavía. Agregá el primero arriba.';
 
-                items.forEach((item, index) => {
+                filtrados.forEach(item => {
+                    const index = item._idx;
                     const li = document.createElement('li');
                     li.className = 'py-3 flex items-start justify-between gap-3';
 
@@ -1662,17 +1750,30 @@
 
             // 3. RECITALES 2027
             if (mode === 'recitales') {
+                const filtrados = items
+                    .map((item, idx) => ({ ...item, _idx: idx }))
+                    .filter(item => coincideBusqueda([item.artista, item.lugar, item.fecha, item.texto]));
+
+                sectorCounterEl.textContent = hayBusqueda
+                    ? `${filtrados.length} de ${total} registros`
+                    : (total === 1 ? '1 registro' : `${total} registros`);
+
                 addRecitalForm.classList.remove('hidden');
                 singleListContainer.classList.remove('hidden');
                 itemsList.innerHTML = '';
 
-                if (total === 0) {
+                if (filtrados.length === 0) {
+                    emptyState.textContent = hayBusqueda
+                        ? `No se encontraron recitales para "${busquedaActual}".`
+                        : 'No hay ítems todavía. Agregá el primero arriba.';
                     emptyState.classList.remove('hidden');
                     return;
                 }
                 emptyState.classList.add('hidden');
+                emptyState.textContent = 'No hay ítems todavía. Agregá el primero arriba.';
 
-                items.forEach((item, index) => {
+                filtrados.forEach(item => {
+                    const index = item._idx;
                     const li = document.createElement('li');
                     li.className = 'py-3 flex items-center justify-between gap-3';
 
@@ -1719,17 +1820,30 @@
 
             // 4. HARDWARE (Tecnología > Setup & Hardware)
             if (mode === 'hardware') {
+                const filtrados = items
+                    .map((item, idx) => ({ ...item, _idx: idx }))
+                    .filter(item => coincideBusqueda([item.nombre, item.specs, item.fecha]));
+
+                sectorCounterEl.textContent = hayBusqueda
+                    ? `${filtrados.length} de ${total} registros`
+                    : (total === 1 ? '1 registro' : `${total} registros`);
+
                 addHardwareForm.classList.remove('hidden');
                 singleListContainer.classList.remove('hidden');
                 itemsList.innerHTML = '';
 
-                if (total === 0) {
+                if (filtrados.length === 0) {
+                    emptyState.textContent = hayBusqueda
+                        ? `No se encontraron equipos para "${busquedaActual}".`
+                        : 'No hay ítems todavía. Agregá el primero arriba.';
                     emptyState.classList.remove('hidden');
                     return;
                 }
                 emptyState.classList.add('hidden');
+                emptyState.textContent = 'No hay ítems todavía. Agregá el primero arriba.';
 
-                items.forEach((item, index) => {
+                filtrados.forEach(item => {
+                    const index = item._idx;
                     const li = document.createElement('li');
                     li.className = 'py-3 flex items-start justify-between gap-3';
 
@@ -1756,17 +1870,30 @@
 
             // 5. WISHLIST (Tecnología > Wishlist)
             if (mode === 'wishlist') {
+                const filtrados = items
+                    .map((item, idx) => ({ ...item, _idx: idx }))
+                    .filter(item => coincideBusqueda([item.nombre, item.precio, item.link]));
+
+                sectorCounterEl.textContent = hayBusqueda
+                    ? `${filtrados.length} de ${total} registros`
+                    : (total === 1 ? '1 registro' : `${total} registros`);
+
                 addWishlistForm.classList.remove('hidden');
                 singleListContainer.classList.remove('hidden');
                 itemsList.innerHTML = '';
 
-                if (total === 0) {
+                if (filtrados.length === 0) {
+                    emptyState.textContent = hayBusqueda
+                        ? `No se encontraron resultados para "${busquedaActual}".`
+                        : 'No hay ítems todavía. Agregá el primero arriba.';
                     emptyState.classList.remove('hidden');
                     return;
                 }
                 emptyState.classList.add('hidden');
+                emptyState.textContent = 'No hay ítems todavía. Agregá el primero arriba.';
 
-                items.forEach((item, index) => {
+                filtrados.forEach(item => {
+                    const index = item._idx;
                     const li = document.createElement('li');
                     li.className = 'py-3 flex items-start justify-between gap-3';
 
@@ -1825,20 +1952,36 @@
 
             // 6. RECETAS (Recetario / Por probar)
             if (mode === 'recetas_guardadas' || mode === 'recetas_por_probar') {
+                const filtrados = items
+                    .map((item, idx) => ({ ...item, _idx: idx }))
+                    .filter(item => {
+                        const ings = normalizarIngredientes(item.ingredientes).map(i => i.texto);
+                        return coincideBusqueda([item.titulo, item.pasos, item.link, ...ings]);
+                    });
+
+                sectorCounterEl.textContent = hayBusqueda
+                    ? `${filtrados.length} de ${total} recetas`
+                    : (total === 1 ? '1 receta' : `${total} recetas`);
+
                 addRecetaForm.classList.remove('hidden');
                 singleListContainer.classList.remove('hidden');
                 renderizarIngredientesPreview();
                 itemsList.innerHTML = '';
 
-                if (total === 0) {
+                if (filtrados.length === 0) {
+                    emptyState.textContent = hayBusqueda
+                        ? `No se encontraron recetas para "${busquedaActual}".`
+                        : 'No hay ítems todavía. Agregá el primero arriba.';
                     emptyState.classList.remove('hidden');
                     return;
                 }
                 emptyState.classList.add('hidden');
+                emptyState.textContent = 'No hay ítems todavía. Agregá el primero arriba.';
 
                 const claveRecetas = obtenerClaveActiva();
 
-                items.forEach((item, index) => {
+                filtrados.forEach(item => {
+                    const index = item._idx;
                     const ingredientesArr = normalizarIngredientes(item.ingredientes);
 
                     const li = document.createElement('li');
@@ -1965,19 +2108,33 @@
 
             // 7. PROYECTOS DE ESTUDIO (Estudios > En curso)
             if (mode === 'proyectos_estudio') {
+                const filtrados = items
+                    .map((p, idx) => ({ ...p, _idx: idx }))
+                    .filter(p => {
+                        const subs = (Array.isArray(p.subitems) ? p.subitems : []).map(s => s.texto);
+                        return coincideBusqueda([p.titulo, ...subs]);
+                    });
+
+                sectorCounterEl.textContent = hayBusqueda
+                    ? `${filtrados.length} de ${total} bloques`
+                    : (total === 1 ? '1 bloque' : `${total} bloques`);
+
                 addProyectoForm.classList.remove('hidden');
                 singleListContainer.classList.remove('hidden');
                 itemsList.innerHTML = '';
 
-                if (total === 0) {
-                    emptyState.textContent = 'No hay cursos ni carreras todavía. Creá uno arriba (ej: Locución).';
+                if (filtrados.length === 0) {
+                    emptyState.textContent = hayBusqueda
+                        ? `No se encontraron bloques para "${busquedaActual}".`
+                        : 'No hay cursos ni carreras todavía. Creá uno arriba (ej: Locución).';
                     emptyState.classList.remove('hidden');
                     return;
                 }
                 emptyState.classList.add('hidden');
                 emptyState.textContent = 'No hay ítems todavía. Agregá el primero arriba.';
 
-                items.forEach((proyecto, pIndex) => {
+                filtrados.forEach(proyecto => {
+                    const pIndex = proyecto._idx;
                     const subitems = Array.isArray(proyecto.subitems) ? proyecto.subitems : [];
                     const comp = subitems.filter(s => s.completado).length;
                     const tot = subitems.length;
@@ -2045,6 +2202,14 @@
 
             // 8. CUOTAS PENDIENTES (Finanzas)
             if (mode === 'cuotas') {
+                const filtrados = items
+                    .map((item, idx) => ({ ...item, _idx: idx }))
+                    .filter(item => coincideBusqueda([item.concepto, item.monto]));
+
+                sectorCounterEl.textContent = hayBusqueda
+                    ? `${filtrados.length} de ${total} registros`
+                    : (total === 1 ? '1 registro' : `${total} registros`);
+
                 addCuotaForm.classList.remove('hidden');
                 singleListContainer.classList.remove('hidden');
                 itemsList.innerHTML = '';
@@ -2058,13 +2223,18 @@
                     </div>
                 `;
 
-                if (total === 0) {
+                if (filtrados.length === 0) {
+                    emptyState.textContent = hayBusqueda
+                        ? `No se encontraron cuotas para "${busquedaActual}".`
+                        : 'No hay ítems todavía. Agregá el primero arriba.';
                     emptyState.classList.remove('hidden');
                     return;
                 }
                 emptyState.classList.add('hidden');
+                emptyState.textContent = 'No hay ítems todavía. Agregá el primero arriba.';
 
-                items.forEach((item, index) => {
+                filtrados.forEach(item => {
+                    const index = item._idx;
                     const rest = Number(item.restantes) || 0;
                     const tot = item.total ? `/${item.total}` : '';
                     const terminada = rest <= 0;
@@ -2088,6 +2258,14 @@
 
             // 9. GASTOS FIJOS (Finanzas)
             if (mode === 'gastos_fijos') {
+                const filtrados = items
+                    .map((item, idx) => ({ ...item, _idx: idx }))
+                    .filter(item => coincideBusqueda([item.concepto, item.monto, item.dia]));
+
+                sectorCounterEl.textContent = hayBusqueda
+                    ? `${filtrados.length} de ${total} registros`
+                    : (total === 1 ? '1 registro' : `${total} registros`);
+
                 addGastoFijoForm.classList.remove('hidden');
                 singleListContainer.classList.remove('hidden');
                 itemsList.innerHTML = '';
@@ -2108,13 +2286,18 @@
                     </div>
                 `;
 
-                if (total === 0) {
+                if (filtrados.length === 0) {
+                    emptyState.textContent = hayBusqueda
+                        ? `No se encontraron gastos para "${busquedaActual}".`
+                        : 'No hay ítems todavía. Agregá el primero arriba.';
                     emptyState.classList.remove('hidden');
                     return;
                 }
                 emptyState.classList.add('hidden');
+                emptyState.textContent = 'No hay ítems todavía. Agregá el primero arriba.';
 
-                items.forEach((item, index) => {
+                filtrados.forEach(item => {
+                    const index = item._idx;
                     const li = document.createElement('li');
                     li.className = 'py-3 flex items-center justify-between gap-3';
                     li.innerHTML = `
@@ -2135,6 +2318,14 @@
             // 10. INGRESOS (Finanzas)
             if (mode === 'ingresos') {
                 if (!ingresoMesInput.value) ingresoMesInput.value = obtenerMesActual();
+                const filtrados = items
+                    .map((item, idx) => ({ ...item, _idx: idx }))
+                    .filter(item => coincideBusqueda([item.origen, formatearMes(item.mes), item.mes, item.monto]));
+
+                sectorCounterEl.textContent = hayBusqueda
+                    ? `${filtrados.length} de ${total} registros`
+                    : (total === 1 ? '1 registro' : `${total} registros`);
+
                 addIngresoForm.classList.remove('hidden');
                 singleListContainer.classList.remove('hidden');
                 itemsList.innerHTML = '';
@@ -2166,13 +2357,18 @@
                     </div>
                 `;
 
-                if (total === 0) {
+                if (filtrados.length === 0) {
+                    emptyState.textContent = hayBusqueda
+                        ? `No se encontraron ingresos para "${busquedaActual}".`
+                        : 'No hay ítems todavía. Agregá el primero arriba.';
                     emptyState.classList.remove('hidden');
                     return;
                 }
                 emptyState.classList.add('hidden');
+                emptyState.textContent = 'No hay ítems todavía. Agregá el primero arriba.';
 
-                items.forEach((item, index) => {
+                filtrados.forEach(item => {
+                    const index = item._idx;
                     const li = document.createElement('li');
                     li.className = 'py-3 flex items-center justify-between gap-3';
                     li.innerHTML = `
@@ -2193,6 +2389,14 @@
             // 11. AHORROS (Finanzas - Lógica automática del 10% sobre Ingresos)
             if (mode === 'ahorros') {
                 if (!ahorroMesInput.value) ahorroMesInput.value = obtenerMesActual();
+                const filtrados = items
+                    .map((item, idx) => ({ ...item, _idx: idx }))
+                    .filter(item => coincideBusqueda([formatearMes(item.mes), item.mes, item.monto]));
+
+                sectorCounterEl.textContent = hayBusqueda
+                    ? `${filtrados.length} de ${total} registros`
+                    : (total === 1 ? '1 registro' : `${total} registros`);
+
                 addAhorroForm.classList.remove('hidden');
                 singleListContainer.classList.remove('hidden');
                 itemsList.innerHTML = '';
@@ -2215,11 +2419,15 @@
                     </div>
                 `;
 
-                if (total === 0) {
+                if (filtrados.length === 0) {
+                    emptyState.textContent = hayBusqueda
+                        ? `No se encontraron ahorros para "${busquedaActual}".`
+                        : 'No hay ítems todavía. Agregá el primero arriba.';
                     emptyState.classList.remove('hidden');
                     return;
                 }
                 emptyState.classList.add('hidden');
+                emptyState.textContent = 'No hay ítems todavía. Agregá el primero arriba.';
 
                 // Agrupamos el ahorro por mes para evaluar la meta del 10%
                 const ahorroPorMes = {};
@@ -2227,7 +2435,8 @@
                     ahorroPorMes[a.mes] = (ahorroPorMes[a.mes] || 0) + (Number(a.monto) || 0);
                 });
 
-                items.forEach((item, index) => {
+                filtrados.forEach(item => {
+                    const index = item._idx;
                     const ingresoMes = ingresosPorMes[item.mes] || 0;
                     const meta10 = ingresoMes * 0.10;
                     const totalAhorroMes = ahorroPorMes[item.mes] || 0;
@@ -2273,19 +2482,30 @@
                 singleListContainer.classList.remove('hidden');
                 itemsList.innerHTML = '';
 
-                if (total === 0) {
-                    emptyState.classList.remove('hidden');
-                    return;
-                }
-                emptyState.classList.add('hidden');
+                // Ordenar cronológicamente ascendente para próximos y filtrar
+                const ordenados = items
+                    .map((item, idx) => ({ ...item, _idx: idx }))
+                    .filter(item => coincideBusqueda([item.nombre, item.categoria, item.lugar, item.fecha]));
 
-                // Ordenar cronológicamente ascendente para próximos
-                const ordenados = items.map((item, idx) => ({ ...item, _idx: idx }));
                 if (mode === 'eventos_proximos') {
                     ordenados.sort((a, b) => (a.fecha || '').localeCompare(b.fecha || ''));
                 } else {
                     ordenados.sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
                 }
+
+                sectorCounterEl.textContent = hayBusqueda
+                    ? `${ordenados.length} de ${total} registros`
+                    : (total === 1 ? '1 registro' : `${total} registros`);
+
+                if (ordenados.length === 0) {
+                    emptyState.textContent = hayBusqueda
+                        ? `No se encontraron eventos para "${busquedaActual}".`
+                        : 'No hay ítems todavía. Agregá el primero arriba.';
+                    emptyState.classList.remove('hidden');
+                    return;
+                }
+                emptyState.classList.add('hidden');
+                emptyState.textContent = 'No hay ítems todavía. Agregá el primero arriba.';
 
                 ordenados.forEach(item => {
                     const catColors = {
@@ -2319,22 +2539,31 @@
             }
 
             // 13. STANDARD (lista única)
-            sectorCounterEl.textContent = total === 1
-                ? `1 ítem (${pendientes} pend.)`
-                : `${total} ítems (${pendientes} pend.)`;
+            const filtrados = items
+                .map((item, idx) => ({ ...item, _idx: idx }))
+                .filter(item => coincideBusqueda(item.texto));
+
+            sectorCounterEl.textContent = hayBusqueda
+                ? `${filtrados.length} de ${total} ítems`
+                : (total === 1 ? `1 ítem (${pendientes} pend.)` : `${total} ítems (${pendientes} pend.)`);
+
             addItemForm.classList.remove('hidden');
             itemInput.placeholder = nodo.placeholder || 'Agregar un nuevo ítem...';
             singleListContainer.classList.remove('hidden');
             itemsList.innerHTML = '';
 
-            if (total === 0) {
+            if (filtrados.length === 0) {
+                emptyState.textContent = hayBusqueda
+                    ? `No se encontraron ítems para "${busquedaActual}".`
+                    : 'No hay ítems todavía. Agregá el primero arriba.';
                 emptyState.classList.remove('hidden');
                 return;
             }
             emptyState.classList.add('hidden');
+            emptyState.textContent = 'No hay ítems todavía. Agregá el primero arriba.';
 
-            items.forEach((item, index) => {
-                itemsList.appendChild(crearElementoLista(item, index));
+            filtrados.forEach(item => {
+                itemsList.appendChild(crearElementoLista(item, item._idx));
             });
         }
 
@@ -2343,6 +2572,21 @@
             if (sector && sector.tabs) renderizarNavegacionInterna(sector);
             renderizarContenidoActivo();
         }
+
+        /* ==========================================
+           EVENTOS DEL BUSCADOR
+           ========================================== */
+        sectorSearchInput.addEventListener('input', () => {
+            busquedaActual = sectorSearchInput.value;
+            sectorSearchClear.classList.toggle('hidden', busquedaActual.length === 0);
+            renderizarContenidoActivo();
+        });
+
+        sectorSearchClear.addEventListener('click', () => {
+            limpiarBusqueda();
+            sectorSearchInput.focus();
+            renderizarContenidoActivo();
+        });
 
         /* ==========================================
            ACCIONES ESPECÍFICAS
